@@ -14,6 +14,9 @@ import {
 } from "./mathematics-markdown";
 import { projectNativeUnknownContentForMarkdown } from "./mobile-content-compatibility";
 import { PLUGIN_EMBED_NODE_TYPE } from "./plugin-embed";
+import { VIDEO_EMBED_NODE_TYPE } from "./video-embed";
+import { EMBEDDED_CANVAS_NODE_TYPE } from "./embedded-canvas";
+import { BOOKMARK_CARD_NODE_TYPE } from "./bookmark-card";
 import { NEW_IMAGE_WIDTH_PERCENT, parseImageWidth } from "./image-display";
 import { IMAGE_GALLERY_NODE_TYPE, groupConsecutiveImagesIntoGalleries, normalizeImageGalleries, prepareImageListsForMarkdown } from "./image-gallery";
 import { EMPTY_EXTERNAL_LINK_NODE_TYPE } from "./empty-external-link";
@@ -23,6 +26,20 @@ import { createEdgeEverMarked } from "./markdown-options";
 
 export { PluginEmbed, PLUGIN_EMBED_NODE_TYPE, pluginEmbedToMarkdown, normalizePluginEmbedAttributes } from "./plugin-embed";
 export type { PluginEmbedAttributes } from "./plugin-embed";
+
+export {
+  VideoEmbed,
+  VIDEO_EMBED_NODE_TYPE,
+  VIDEO_EMBED_MARKDOWN_MARKER,
+  VIDEO_EMBED_PROVIDERS,
+  VIDEO_EMBED_ALLOWED_IFRAME_HOSTS,
+  parseExternalVideoUrl,
+  isBilibiliShortVideoUrl,
+  isAllowedVideoEmbedIframeSrc,
+  normalizeVideoEmbedAttributes,
+  videoEmbedToMarkdown,
+} from "./video-embed";
+export type { ParsedExternalVideo, VideoEmbedAttributes, VideoEmbedProvider } from "./video-embed";
 
 export {
   BLOCK_MATH_NODE_TYPE,
@@ -56,6 +73,33 @@ export {
   upgradeStandaloneFileLinks,
 } from "./file-attachment";
 export type { FileDisplayMode } from "./file-attachment";
+
+export {
+  EmbeddedCanvas,
+  EMBEDDED_CANVAS_NODE_TYPE,
+  EMBEDDED_CANVAS_KINDS,
+  EMBEDDED_CANVAS_SCENE_FILENAME,
+  EMBEDDED_CANVAS_PREVIEW_FILENAME,
+  isEmbeddedCanvasKind,
+  isEmbeddedCanvasInternalResourceFilename,
+  defaultEmbeddedCanvasLabel,
+  resolveEmbeddedCanvasPreviewSrc,
+  normalizeEmbeddedCanvasAttributes,
+  embeddedCanvasFallbackMarkdown,
+  listEmbeddedCanvasNodes,
+  listEmbeddedCanvasResourceIds,
+} from "./embedded-canvas";
+export type { EmbeddedCanvasAttributes, EmbeddedCanvasKind } from "./embedded-canvas";
+
+export {
+  BookmarkCard,
+  BOOKMARK_CARD_NODE_TYPE,
+  BOOKMARK_CARD_MARKDOWN_MARKER,
+  parseExternalBookmarkUrl,
+  normalizeBookmarkCardAttributes,
+  bookmarkCardToMarkdown,
+} from "./bookmark-card";
+export type { BookmarkCardAttributes, BookmarkLinkPreview } from "./bookmark-card";
 
 export type TiptapTextNode = {
   type: "text";
@@ -122,6 +166,11 @@ const markdownManager = createEdgeEverMarkdownManager({
 });
 
 const PROTECTED_MARKDOWN_SEGMENT = /(```[\s\S]*?```|~~~[\s\S]*?~~~|\$\$[\s\S]*?\$\$)/g;
+// Legacy TipTap versions serialized 2+ consecutive empty paragraphs as
+// `\n\n\n\n&nbsp;` (4 newlines for the first empty paragraph + `&nbsp;` for
+// each additional one). Collapse that leading 4-newline prefix to 3 newlines
+// before blank-line expansion so legacy notes keep their exact blank-line count.
+const LEGACY_TIPTAP_EMPTY_PAIR = /([^\n])\n\n\n\n(?=(?:&nbsp;|\u00A0)(?:$|\n))/g;
 
 /**
  * CommonMark treats one or more blank lines as a single paragraph break, so two
@@ -134,7 +183,9 @@ const expandExtraBlankLinesForParse = (markdown: string) =>
     if (segment.startsWith("```") || segment.startsWith("~~~") || segment.startsWith("$$")) {
       return segment;
     }
-    return segment.replace(/\n{3,}/g, (run) => "\n\n".repeat(run.length - 1));
+    return segment
+      .replace(LEGACY_TIPTAP_EMPTY_PAIR, "$1\n\n\n")
+      .replace(/\n{3,}/g, (run) => "\n\n".repeat(run.length - 1));
   }).join("");
 
 const withDefaultImageWidths = (node: TiptapNode): TiptapNode => {
@@ -232,6 +283,9 @@ export const resolveMemoContentDoc = (
     docContainsNodeType(currentDoc, IMAGE_GALLERY_NODE_TYPE) ||
     docContainsNodeType(currentDoc, MERGE_DIVIDER_NODE_TYPE) ||
     docContainsNodeType(currentDoc, PLUGIN_EMBED_NODE_TYPE) ||
+    docContainsNodeType(currentDoc, VIDEO_EMBED_NODE_TYPE) ||
+    docContainsNodeType(currentDoc, EMBEDDED_CANVAS_NODE_TYPE) ||
+    docContainsNodeType(currentDoc, BOOKMARK_CARD_NODE_TYPE) ||
     docContainsNodeType(currentDoc, BLOCK_MATH_NODE_TYPE) ||
     docContainsNodeType(currentDoc, INLINE_MATH_NODE_TYPE)
     || docContainsNodeType(currentDoc, PDF_ATTACHMENT_NODE_TYPE)
@@ -255,6 +309,8 @@ export const resolveMemoContentDoc = (
   return docContainsNodeType(markdownDoc, "table")
     || docContainsNodeType(markdownDoc, "taskList")
     || docContainsNodeType(markdownDoc, MERGE_DIVIDER_NODE_TYPE)
+    || docContainsNodeType(markdownDoc, VIDEO_EMBED_NODE_TYPE)
+    || docContainsNodeType(markdownDoc, BOOKMARK_CARD_NODE_TYPE)
     || docContainsNodeType(markdownDoc, BLOCK_MATH_NODE_TYPE)
     || docContainsNodeType(markdownDoc, INLINE_MATH_NODE_TYPE)
     || docContainsNodeType(markdownDoc, EMPTY_EXTERNAL_LINK_NODE_TYPE)
@@ -338,6 +394,30 @@ export const docToText = (doc: unknown): string => {
       if (label) pieces.push(label);
     }
 
+    if (current.type === VIDEO_EMBED_NODE_TYPE || current.type === BOOKMARK_CARD_NODE_TYPE) {
+      const label = getStringAttr(current.attrs, "title")
+        || getStringAttr(current.attrs, "resolvedUrl")
+        || getStringAttr(current.attrs, "url");
+      if (label) pieces.push(label);
+    }
+
+    if (current.type === BOOKMARK_CARD_NODE_TYPE) {
+      const title = getStringAttr(current.attrs, "title") || getStringAttr(current.attrs, "url");
+      const description = getStringAttr(current.attrs, "description");
+      if (title) pieces.push(title);
+      if (description) pieces.push(description);
+    }
+
+    if (current.type === EMBEDDED_CANVAS_NODE_TYPE) {
+      const title = getStringAttr(current.attrs, "title");
+      if (title) pieces.push(title);
+      if (Array.isArray(current.attrs?.texts)) {
+        for (const entry of current.attrs.texts) {
+          if (typeof entry === "string" && entry.trim()) pieces.push(entry.trim());
+        }
+      }
+    }
+
     if (current.type === BLOCK_MATH_NODE_TYPE || current.type === INLINE_MATH_NODE_TYPE) {
       const latex = getStringAttr(current.attrs, "latex");
       if (latex) {
@@ -396,6 +476,30 @@ export const countMemoCharacters = (doc: unknown): number => {
       if (label) pieces.push(label);
     }
 
+    if (current.type === VIDEO_EMBED_NODE_TYPE || current.type === BOOKMARK_CARD_NODE_TYPE) {
+      const label = getStringAttr(current.attrs, "title")
+        || getStringAttr(current.attrs, "resolvedUrl")
+        || getStringAttr(current.attrs, "url");
+      if (label) pieces.push(label);
+    }
+
+    if (current.type === BOOKMARK_CARD_NODE_TYPE) {
+      const title = getStringAttr(current.attrs, "title") || getStringAttr(current.attrs, "url");
+      const description = getStringAttr(current.attrs, "description");
+      if (title) pieces.push(title);
+      if (description) pieces.push(description);
+    }
+
+    if (current.type === EMBEDDED_CANVAS_NODE_TYPE) {
+      const title = getStringAttr(current.attrs, "title");
+      if (title) pieces.push(title);
+      if (Array.isArray(current.attrs?.texts)) {
+        for (const entry of current.attrs.texts) {
+          if (typeof entry === "string" && entry.trim()) pieces.push(entry.trim());
+        }
+      }
+    }
+
     if (Array.isArray(current.content)) {
       for (const child of current.content) {
         walk(child);
@@ -409,6 +513,71 @@ export const countMemoCharacters = (doc: unknown): number => {
   const characters = segmenter ? Array.from(segmenter.segment(text), ({ segment }) => segment) : Array.from(text);
 
   return characters.reduce((count, character) => count + (/^\s+$/u.test(character) ? 0 : 1), 0);
+};
+
+const isEmptyParagraphNode = (node: TiptapNode | TiptapTextNode) =>
+  node.type === "paragraph" && (!Array.isArray(node.content) || node.content.length === 0);
+
+/**
+ * Serialize top-level empty paragraphs as clean newline runs matching
+ * `expandExtraBlankLinesForParse`: `k` empty paragraphs between blocks emit
+ * `k + 2` newlines (and `k + 1` at document edges), avoiding TipTap's default
+ * `\n\n\n\n` + `&nbsp;` encoding that inflated blank lines on re-parse.
+ */
+const serializeDocMarkdown = (doc: TiptapDoc): string => {
+  const nodes = doc.content;
+  if (!nodes.some(isEmptyParagraphNode)) {
+    return markdownManager.serialize(doc as Parameters<typeof markdownManager.serialize>[0]);
+  }
+
+  let leadingEmpty = 0;
+  let pendingEmpty = 0;
+  let currentRun: TiptapNode[] = [];
+  const blocks: Array<{ markdown: string; emptyBefore: number }> = [];
+
+  const flushRun = () => {
+    if (currentRun.length === 0) return;
+    const serialized = markdownManager.serialize(
+      { type: "doc", content: currentRun } as Parameters<typeof markdownManager.serialize>[0],
+    );
+    currentRun = [];
+    if (!serialized) return;
+    if (blocks.length === 0) {
+      leadingEmpty = pendingEmpty;
+      blocks.push({ markdown: serialized, emptyBefore: 0 });
+    } else {
+      blocks.push({ markdown: serialized, emptyBefore: pendingEmpty });
+    }
+    pendingEmpty = 0;
+  };
+
+  for (const node of nodes) {
+    if (isEmptyParagraphNode(node)) {
+      flushRun();
+      pendingEmpty += 1;
+    } else {
+      currentRun.push(node);
+    }
+  }
+  flushRun();
+
+  if (blocks.length === 0) {
+    return "";
+  }
+
+  const trailingEmpty = pendingEmpty;
+  let output = leadingEmpty > 0 ? "\n".repeat(leadingEmpty + 1) : "";
+  for (let index = 0; index < blocks.length; index += 1) {
+    const block = blocks[index]!;
+    if (index > 0) {
+      output += "\n".repeat(block.emptyBefore + 2);
+    }
+    output += block.markdown;
+  }
+  if (trailingEmpty > 0) {
+    output += "\n".repeat(trailingEmpty + 1);
+  }
+  return output;
 };
 
 export const docToMarkdown = (doc: unknown): string => {
@@ -426,9 +595,8 @@ export const docToMarkdown = (doc: unknown): string => {
   const body = properties === null ? doc : { ...doc, content: root.content.slice(1) };
   const serializableDoc = protectLiteralDollarPairs(prepareImageListsForMarkdown(projectNativeUnknownContentForMarkdown(
     stripEditorOnlyNodes(body) as TiptapDoc
-  )));
-  const markdown = markdownManager
-    .serialize(serializableDoc as Parameters<typeof markdownManager.serialize>[0])
+  ))) as TiptapDoc;
+  const markdown = serializeDocMarkdown(serializableDoc)
     .replaceAll(LITERAL_DOLLAR_PLACEHOLDER, "\\$");
   return properties === null ? markdown : `---\n${properties}\n---\n\n${markdown}`;
 };

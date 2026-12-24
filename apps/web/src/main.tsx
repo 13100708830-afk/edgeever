@@ -3,7 +3,8 @@ import React, { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, HashRouter } from "react-router";
 import { registerSW } from "virtual:pwa-register";
-import { App } from "./app/App";
+import { App, warmWebWorkspace } from "./app/App";
+import { isWorkspaceNavigation } from "./lib/workspace-route";
 import { bootstrapI18n } from "./i18n";
 import { emitPwaUpdateNotice } from "./lib/pwa-update-notice";
 import { withEnvironmentTitlePrefix } from "./lib/environment-title";
@@ -15,6 +16,7 @@ import { installEditorBodyFontFaces } from "./lib/editor-body-font-faces";
 import { applyUiFontPreference } from "./lib/ui-font";
 import { DesktopRendererErrorBoundary } from "./components/DesktopRendererErrorBoundary";
 import { reportDesktopRendererReadyAfterPaint } from "./lib/desktop-renderer-ready";
+import { startWebTelemetry } from "./lib/telemetry";
 import "./styles/globals.css";
 import "./styles/editor-body-fonts.css";
 
@@ -104,17 +106,7 @@ const registerProductionServiceWorker = () => {
   });
 };
 
-const mountApp = () => {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: {
-        refetchOnWindowFocus: false,
-        retry: 1,
-        staleTime: 15_000,
-      },
-    },
-  });
-
+const mountApp = (queryClient: QueryClient) => {
   const root = document.getElementById("root");
 
   if (!root) {
@@ -149,6 +141,19 @@ const mountApp = () => {
 };
 
 const bootstrap = async () => {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        refetchOnWindowFocus: false,
+        retry: 1,
+        staleTime: 15_000,
+      },
+    },
+  });
+
+  if (import.meta.env.PROD && !isDesktopRenderer && isWorkspaceNavigation({ request: { mode: "navigate" }, url: new URL(location.href), sameOrigin: true })) {
+    warmWebWorkspace(queryClient);
+  }
   await bootstrapI18n();
   if (import.meta.env.DEV) {
     const reloading = await clearDevelopmentPwaState();
@@ -157,9 +162,10 @@ const bootstrap = async () => {
     }
   } else if (!isDesktopRenderer) {
     registerProductionServiceWorker();
+    startWebTelemetry();
   }
 
-  mountApp();
+  mountApp(queryClient);
 };
 
 void bootstrap();

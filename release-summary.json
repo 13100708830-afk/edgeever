@@ -1,29 +1,67 @@
 {
-  "version": "2.49.0",
+  "version": "2.74.0",
   "changes": {
     "en-US": [
-      "Added due dates/times and reminder scheduling for note TODO items with a dedicated 'TODO Reminders' view, desktop system notifications while running or in the tray, and in-app/browser reminder alerts on Web.",
-      "Redesigned adding an AI model service into a two-step wizard that creates the connection first, discovers available models, supports batch selection and main-model promotion, and runs sequential per-model connection tests. Thanks to @springeye (#1015).",
-      "Made the workspace plugin menu independently scrollable with a pinned bottom management action and collapsible per-plugin groups whose folded state persists locally.",
-      "Exposed the source template ID via an optional origin field on note.created plugin events when notes are created from a template. Thanks to @sivdead (#1021).",
-      "Improved opening responsiveness for heavy notes by speeding up multi-table Markdown parsing, deferring offscreen table layout on multi-table notes, and lazy-rendering Mermaid diagrams and editor dialogs on demand.",
-      "Fixed attachment uploads via one-time upload URLs (PUT /api/public/resource-uploads) failing with HTTP 500 under Bun 1.3.x in self-hosted Docker deployments."
+      "Render thumbnail preview cards for video attachments on Android and iOS with native playback.",
+      "Clip full X Articles from the existing Save post to EdgeEver context menu in Web Clipper, preserving titles, covers, inline images, tables, and code blocks. Thanks to @sivdead (#1212).",
+      "Fix an iOS structured table layout issue where wide tables clipped the note detail page and prevented horizontal scrolling.",
+      "Keep blank lines consistent across Markdown round-trips and mobile sync.",
+      "Skip activating desktop-only plugins on Web instead of reporting a recovery error, showing a desktop-only notice.",
+      "Automatically refresh stale cached plugin manifests after host schema upgrades.",
+      "Update EdgeEver AI Memory in the official plugin marketplace to v0.2.3.",
+      "Add a public content disclaimer and abuse report footer to shared notes and notebook sites, along with a policy notice in share dialogs.",
+      "Add AGPL-3.0 open-source license and legal notice sections across all client apps.",
+      "Add default-on zero-PII anonymous daily version and install telemetry (never collecting IPs, accounts, domains, or note content), while keeping self-hosted servers zero-outbound.",
+      "Refine note import entry copy and update the Yuque import source to its official logo.",
+      "Remove extra safe-margin padding from Web, website, and browser extension icons."
     ],
     "zh-CN": [
-      "为笔记中的 TODO 待办项新增截止时间与提醒设置，提供独立的「待办提醒」聚合视图，并支持桌面端运行或托盘常驻期间的系统通知及 Web 端提醒提示。",
-      "将添加 AI 模型服务重构为两步向导：先保存连接凭据，再自动拉取可用模型列表，支持批量勾选添加、指定主模型及按模型逐一执行连通性测试。感谢 @springeye（#1015）。",
-      "工作区插件菜单新增分组列表独立滚动与底部管理入口固定布局，并支持按插件分组折叠/展开及本地状态记忆。",
-      "从模板新建笔记时向插件 note.created 事件透传可选的模板来源字段（origin.templateId），便于插件按模板应用自定义命名或分类规则。感谢 @sivdead（#1021）。",
-      "大幅提升打开复杂长笔记时的响应速度：优化含大量表格的 Markdown 分块解析与离屏表格延迟排版，并将 Mermaid 图表及编辑器弹窗改为按需懒加载。",
-      "修复自托管 Docker（Bun 1.3.x）环境下通过一次性上传地址（PUT /api/public/resource-uploads）上传附件时返回 HTTP 500 的问题。"
+      "Android 与 iOS 端支持为视频附件渲染带缩略图的视频预览卡片，点击即可使用原生播放器播放。",
+      "浏览器剪藏扩展支持通过「保存推文到 EdgeEver」右键菜单完整剪藏 X 长文章，保留标题、封面、插图、表格与代码块。感谢 @sivdead（#1212）。",
+      "修复 iOS 端多维表格列宽总和超出屏幕宽度时，笔记详情页被撑宽裁切且无法横向滚动的问题。",
+      "修复各端编辑器在 Markdown 往返转换与移动端同步时，空行反复增删的问题。",
+      "修复网页版加载仅桌面端可用的插件时误报恢复失败的问题，改为跳过激活并提示「仅桌面版可用」。",
+      "修复宿主扩展清单结构升级后，已安装插件的旧缓存清单未及时刷新的问题。",
+      "官方插件市场中的「EdgeEver AI 记忆」插件更新至 v0.2.3。",
+      "公开分享的笔记与笔记本页面新增免责声明与违规内容举报页脚，并在分享弹窗中补充公开内容政策提示。",
+      "全端客户端新增 AGPL-3.0 开源许可与法律声明入口。",
+      "新增默认开启的零 PII 匿名日活与版本分布统计（不采集 IP、账号、域名或笔记内容），自托管服务端保持零外联并由客户端匿名汇总运行环境分类。",
+      "优化笔记导入入口文案，并更换为语雀官方图标。",
+      "移除网页版、官网与浏览器扩展图标中多余的安全留白，使应用图标显示更饱满。"
     ],
     "ja": [
-      "ノート内の TODO 項目に期限日時とリマインダー設定を追加し、専用の「TODO リマインダー」一覧ビュー、デスクトップ版（起動中・トレイ常駐時）のシステム通知、Web 版のリマインダー通知に対応しました。",
-      "AI モデルサービスの追加を2ステップのウィザードに刷新し、接続作成後に利用可能なモデル一覧を自動取得して一括選択・メインモデル指定・モデル別の順次接続テストを行えるようにしました。@springeye（#1015）に感謝します。",
-      "ワークスペースのプラグインメニューでグループ一覧を個別にスクロール可能にして下部の管理メニューを固定表示とし、プラグインごとの折りたたみと状態のローカル保持に対応しました。",
-      "テンプレートからノートを新規作成した際、プラグインの note.created イベントにテンプレート元情報（origin.templateId）を渡すようにしました。@sivdead（#1021）に感謝します。",
-      "多数のテーブルを含む Markdown の分割解析高速化と画面外テーブルの遅延レイアウト、および Mermaid 図・エディターダイアログのオンデマンド遅延読み込みにより、大規模ノートを開く際の応答速度を改善しました。",
-      "セルフホスト Docker（Bun 1.3.x）環境でワンタイムアップロード URL（PUT /api/public/resource-uploads）経由の添付ファイルアップロードが HTTP 500 エラーになる問題を修正しました。"
+      "モバイルアプリで動画添付ファイルのサムネイル付きプレビューカード表示とネイティブ再生に対応しました。",
+      "Web Clipperの「Save post to EdgeEver」メニューからX長文記事の全文（タイトル、カバー、画像、表、コードブロック）をクリップできるようになりました。@sivdead（#1212）に感謝します。",
+      "iOSの多次元テーブルで列幅の合計が画面幅を超える場合に、ノート詳細画面がはみ出して横スクロールできなくなる不具合を修正しました。",
+      "Markdown変換やモバイル同期のたびに空行が増減する不具合を修正しました。",
+      "Web版でデスクトップ専用プラグインの読み込み時にエラーとせず、有効化をスキップしてデスクトップ専用である旨を表示するようにしました。",
+      "ホストのスキーマ更新後に古いプラグインマニフェストキャッシュを自動修復するようにしました。",
+      "公式プラグインマーケットプレイスの「EdgeEver AI Memory」をv0.2.3に更新しました。",
+      "公開共有ノートおよびノートブックサイトに免責事項と違反報告フッターを追加し、共有ダイアログにポリシー案内を表示するようにしました。",
+      "全クライアントにAGPL-3.0オープンソースライセンスと法的表記を追加しました。",
+      "IP・アカウント・ドメイン・ノート内容を一切収集しないゼロPIIの匿名利用統計を追加しました（セルフホストサーバーは外部送信を行いません）。",
+      "ノートインポート画面の文言を改善し、Yuqueの公式ロゴに更新しました。",
+      "Web版・公式サイト・ブラウザ拡張機能のアイコンから不要な余白を取り除きました。"
+    ]
+  },
+  "appStoreChanges": {
+    "en-US": [
+      "Render thumbnail preview cards for video attachments with native video playback.",
+      "Fix a structured table layout issue where wide tables clipped the note detail page and prevented horizontal scrolling.",
+      "Keep blank lines consistent across Markdown round-trips and sync.",
+      "Add AGPL-3.0 open-source license and legal notices in Settings, along with zero-PII anonymous version telemetry."
+    ],
+    "zh-CN": [
+      "支持为视频附件渲染带缩略图的视频预览卡片，点击即可使用原生播放器播放。",
+      "修复多维表格列宽总和超出屏幕宽度时，笔记详情页被撑宽裁切且无法横向滚动的问题。",
+      "修复 Markdown 往返转换与同步时，空行反复增删的问题。",
+      "设置页新增 AGPL-3.0 开源许可与法律声明入口，并加入不采集个人数据的零 PII 匿名版本统计。"
+    ],
+    "ja": [
+      "動画添付ファイルのサムネイル付きプレビューカード表示とネイティブ再生に対応しました。",
+      "多次元テーブルで列幅の合計が画面幅を超える場合に、ノート詳細画面がはみ出して横スクロールできなくなる不具合を修正しました。",
+      "Markdown変換や同期のたびに空行が増減する不具合を修正しました。",
+      "設定にAGPL-3.0オープンソースライセンスと法的表記を追加し、個人情報を収集しないゼロPIIの匿名バージョン統計を導入しました。"
     ]
   }
 }

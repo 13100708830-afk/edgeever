@@ -3,19 +3,23 @@ import { Node, mergeAttributes } from "@tiptap/core";
 import Image from "@tiptap/extension-image";
 import { EditorContent, useEditor, ReactNodeViewRenderer } from "@tiptap/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ChevronsLeftRight, Clock3, FileText, LoaderCircle, LockKeyhole } from "lucide-react";
+import { ChevronsDownUp, ChevronsLeftRight, ChevronsUpDown, Clock3, FileText, LoaderCircle, LockKeyhole } from "lucide-react";
 import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router";
 import { cn } from "@/lib/utils";
 import { ApiRequestError, api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Input } from "@/components/ui/input";
 import { EdgeEverCodeBlock, codeBlockLowlight } from "@/lib/code-block";
 import { withEnvironmentTitlePrefix } from "@/lib/environment-title";
-import { resolvePublicShareBody } from "@/lib/public-share-body";
+import { hasCollapsibleCodeBlock, resolvePublicShareBody, type PublicShareBody } from "@/lib/public-share-body";
+import { AllCodeBlocksCollapseContext, type AllCodeBlocksCollapse } from "@/lib/all-code-blocks-collapse";
+import { CodeCollapseMinLinesContext } from "@/lib/code-collapse-min-lines";
 import { sanitizeAndScopeCss } from "@/lib/css-sandbox";
 import {
+  buildPublicShareReportLink,
   parseImageWidth,
   getImageReferrerPolicy,
   createEdgeEverDocumentExtensions,
@@ -32,6 +36,10 @@ import { applyEditorBodyFontPreference } from "@/lib/editor-body-font";
 import { createEdgeEverMathematics } from "@edgeever/shared/mathematics";
 import { PdfAttachment } from "@/components/editor/PdfAttachment";
 import { FileAttachment } from "@/components/editor/FileAttachment";
+import { createVideoEmbedExtension } from "@/components/editor/VideoEmbedNode";
+import { createBookmarkCardExtension } from "@/components/editor/BookmarkCardNode";
+import { createEmbeddedCanvasExtension } from "@/components/editor/EmbeddedCanvasNode";
+import { DetailsRailTooltip } from "@/components/editor/DetailsRailTooltip";
 import { NotebookSiteCodeBlock } from "./NotebookSiteCodeBlock";
 import { NotebookSiteArticleTools } from "./NotebookSiteArticleTools";
 import { PublicArticleOutline } from "./PublicArticleOutline";
@@ -97,6 +105,9 @@ const SharedRichText = ({ content, site = false }: { content: PublicMemoShare["c
   const { t } = useTranslation();
   const [imagePreview, setImagePreview] = useState<{ alt: string; url: string } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const videoEmbedExtension = useMemo(() => createVideoEmbedExtension(), []);
+  const bookmarkCardExtension = useMemo(() => createBookmarkCardExtension(), []);
+  const embeddedCanvasExtension = useMemo(() => createEmbeddedCanvasExtension(), []);
   const editor = useEditor({
     extensions: [
       ...createEdgeEverDocumentExtensions({
@@ -105,6 +116,9 @@ const SharedRichText = ({ content, site = false }: { content: PublicMemoShare["c
         image: SharedImage.configure({ allowBase64: false, inline: false }),
         pdf: PdfAttachment,
         file: FileAttachment,
+        videoEmbed: videoEmbedExtension,
+        bookmarkCard: bookmarkCardExtension,
+        embeddedCanvas: embeddedCanvasExtension,
         table: { table: { renderWrapper: true } },
       }),
       (site ? SiteCodeBlock : EdgeEverCodeBlock).configure({ lowlight: codeBlockLowlight, defaultLanguage: "plaintext" }),
@@ -144,7 +158,9 @@ const SharedRichText = ({ content, site = false }: { content: PublicMemoShare["c
         event.preventDefault(); setImagePreview({ alt: event.target.alt, url: event.target.currentSrc });
       }
     } : undefined}>
-      <EditorContent editor={editor} />
+      <DetailsRailTooltip label={t("editor.collapseDetails")}>
+        <EditorContent editor={editor} />
+      </DetailsRailTooltip>
       {imagePreview ? (
         <Suspense fallback={null}>
           <ImageViewer
@@ -165,19 +181,16 @@ const SharedRichText = ({ content, site = false }: { content: PublicMemoShare["c
 
 const SharedDocument = ({
   locale,
-  share,
-  token,
-  access,
+  body,
   site = false,
+  resourceBasePath,
 }: {
   locale: SupportedLocale;
-  share: PublicMemoShare;
-  token: string;
-  access?: ShareBodyAccess;
+  body: PublicShareBody;
   site?: boolean;
+  resourceBasePath?: string;
 }) => {
   const { resolvedTheme } = useAppearanceTheme();
-  const body = useMemo(() => resolvePublicShareBody(share, token, access), [share, token, access]);
   if (body.type === "infographic") {
     return (
       <Suspense fallback={<div className="flex min-h-[360px] items-center justify-center text-slate-400"><LoaderCircle className="h-6 w-6 animate-spin" /></div>}>
@@ -194,7 +207,13 @@ const SharedDocument = ({
           </div>
         }
       >
-        <ReadOnlyX6Diagram diagram={body.diagram} locale={locale} theme={site ? resolvedTheme : "light"} controls={site} />
+        <ReadOnlyX6Diagram
+          diagram={body.diagram}
+          locale={locale}
+          theme={site ? resolvedTheme : "light"}
+          controls={site}
+          resourceBasePath={resourceBasePath}
+        />
       </Suspense>
     );
   }
@@ -341,11 +360,25 @@ export const PublicShareArticle = ({
   const { t, i18n } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const [wideContent, setWideContent] = useState(false);
+  // A fresh object per press: blocks must re-apply even when the value repeats,
+  // because a reader can expand one block by hand in between.
+  const [allCodeCollapse, setAllCodeCollapse] = useState<AllCodeBlocksCollapse | null>(null);
+  const allCodeCollapsed = allCodeCollapse?.collapsed ?? false;
   const [outlineAvailable, setOutlineAvailable] = useState(false);
   const openSearch = useContext(NotebookSiteSearchContext);
   const publishedBodyFont = parsePublishedNoteBodyFont(share.bodyFont);
   const showUpdatedAt = layout === "site" || share.showUpdatedAt !== false;
   const showBranding = layout === "standalone" && share.showBranding !== false;
+  const reportHref = layout === "standalone"
+    ? buildPublicShareReportLink(
+        share.reportAbuseUrl,
+        share.reportAbuseUrl?.includes("url=")
+          ? undefined
+          : typeof window !== "undefined"
+            ? window.location.href
+            : undefined,
+      )
+    : null;
 
   useEffect(() => {
     if (publishedBodyFont === undefined) return undefined;
@@ -363,6 +396,11 @@ export const PublicShareArticle = ({
   }, [publishedBodyFont]);
 
   const prose = resolveNoteProse(share.prose);
+  const body = useMemo(() => resolvePublicShareBody(share, token, access), [share, token, access]);
+  const hasCollapsibleCode = useMemo(
+    () => body.type === "rich-text" && hasCollapsibleCodeBlock(body.content, prose.codeCollapseMinLines),
+    [body, prose.codeCollapseMinLines],
+  );
   return (
     <div
       ref={containerRef}
@@ -394,18 +432,42 @@ export const PublicShareArticle = ({
             <h1 className="min-w-0 break-words text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl">
               {getMemoDisplayTitle(share.title, t("common.untitledMemo"))}
             </h1>
-            <Button
-              type="button"
-              variant={wideContent ? "solid" : "ghost"}
-              size="icon"
-              className="print:hidden"
-              aria-label={t("sharing.wideContent")}
-              title={t("sharing.wideContent")}
-              aria-pressed={wideContent}
-              onClick={() => setWideContent(current => !current)}
-            >
-              <ChevronsLeftRight className="size-4" />
-            </Button>
+            <div className="flex shrink-0 items-center gap-1 print:hidden">
+              {hasCollapsibleCode ? (
+                <TooltipProvider delayDuration={0} skipDelayDuration={0}>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant={allCodeCollapsed ? "solid" : "ghost"}
+                        size="icon"
+                        aria-label={t(allCodeCollapsed ? "sharing.expandAllCode" : "sharing.collapseAllCode")}
+                        aria-pressed={allCodeCollapsed}
+                        onClick={() => setAllCodeCollapse({ collapsed: !allCodeCollapsed })}
+                      >
+                        {allCodeCollapsed
+                          ? <ChevronsUpDown className="size-4" aria-hidden="true" />
+                          : <ChevronsDownUp className="size-4" aria-hidden="true" />}
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom">
+                      {t(allCodeCollapsed ? "sharing.expandAllCode" : "sharing.collapseAllCode")}
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              ) : null}
+              <Button
+                type="button"
+                variant={wideContent ? "solid" : "ghost"}
+                size="icon"
+                aria-label={t("sharing.wideContent")}
+                title={t("sharing.wideContent")}
+                aria-pressed={wideContent}
+                onClick={() => setWideContent(current => !current)}
+              >
+                <ChevronsLeftRight className="size-4" />
+              </Button>
+            </div>
           </div>
           {showUpdatedAt ? (
             <div
@@ -451,6 +513,7 @@ export const PublicShareArticle = ({
           )}
           data-editor-theme="default"
           data-note-palette={prose.palette}
+          data-code-collapse-style={prose.codeCollapseStyle}
           style={noteProseCssVariables(prose) as CSSProperties}
         >
           {prose.customCss ? (
@@ -460,26 +523,46 @@ export const PublicShareArticle = ({
               }}
             />
           ) : null}
-          <SharedDocument
-            locale={resolveSupportedLocale(i18n.resolvedLanguage || i18n.language)}
-            share={share}
-            token={token}
-            access={access}
-            site={layout === "site"}
-          />
+          <AllCodeBlocksCollapseContext.Provider value={allCodeCollapse}>
+            <CodeCollapseMinLinesContext.Provider value={prose.codeCollapseMinLines}>
+              <SharedDocument
+                locale={resolveSupportedLocale(i18n.resolvedLanguage || i18n.language)}
+                body={body}
+                site={layout === "site"}
+                resourceBasePath={access?.resourceBasePath ?? `/api/public/shares/${encodeURIComponent(token)}/resources`}
+              />
+            </CodeCollapseMinLinesContext.Provider>
+          </AllCodeBlocksCollapseContext.Provider>
         </div>
-        {showBranding ? (
+        {showBranding || reportHref ? (
           <footer className="px-5 pb-6 pt-2 text-center text-xs text-slate-500 sm:px-10 sm:pb-8">
-            <a
-              href="https://edgeever.org/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="rounded-sm transition-colors hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
-            >
-              {t("sharing.publishedWith")}
-            </a>
-            <span aria-hidden="true"> · </span>
-            <span>{t("sharing.independentHostingNotice")}</span>
+            {showBranding ? (
+              <>
+                <a
+                  href="https://edgeever.org/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-sm transition-colors hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                >
+                  {t("sharing.publishedWith")}
+                </a>
+                <span aria-hidden="true"> · </span>
+              </>
+            ) : null}
+            <span>{t(reportHref ? "sharing.userContentDisclaimer" : "sharing.independentHostingNotice")}</span>
+            {reportHref ? (
+              <>
+                <span aria-hidden="true"> · </span>
+                <a
+                  href={reportHref}
+                  target="_blank"
+                  rel="nofollow noopener noreferrer"
+                  className="rounded-sm underline underline-offset-2 transition-colors hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                >
+                  {t("sharing.reportAbuse")}
+                </a>
+              </>
+            ) : null}
           </footer>
         ) : null}
       </article>

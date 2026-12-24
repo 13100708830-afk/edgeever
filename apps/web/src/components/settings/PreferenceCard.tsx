@@ -1,7 +1,9 @@
-import { AlignLeft, AlignVerticalSpaceAround, AppWindow, BookOpenText, ChartNoAxesCombined, Code2, Heading, Highlighter, Image, Languages, ListTree, MousePointerClick, MoveHorizontal, Palette, Pilcrow, Quote, Sparkles, SpellCheck, SunMoon, Type } from "lucide-react";
+import { SidebarSettingsItem, type SidebarSettingsProps } from "@/components/settings/SidebarSettingsItem";
+import { AlignLeft, AlignVerticalSpaceAround, AppWindow, BookOpenText, ChartNoAxesCombined, ChevronsDownUp, Code2, Heading, Highlighter, Image, Languages, ListOrdered, ListTree, MousePointerClick, MoveHorizontal, Palette, Pilcrow, Quote, Rows3, Sparkles, SpellCheck, SunMoon, Type } from "lucide-react";
 import { lazy, Suspense, useState, useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type {
+  NoteProseCodeCollapseStyle,
   NoteProseEmphasisStyle,
   NoteProseHeadingStyle,
   NoteProsePatch,
@@ -13,12 +15,15 @@ import {
   DEFAULT_NOTE_PROSE_CSS,
   MAX_NOTE_PROSE_CSS_BYTES,
   NOTE_PROSE_EMPHASIS_STYLES,
+  NOTE_PROSE_CODE_COLLAPSE_MIN_LINES,
+  NOTE_PROSE_CODE_COLLAPSE_STYLES,
   NOTE_PROSE_FONT_SIZES,
   NOTE_PROSE_HEADING_STYLES,
   NOTE_PROSE_PARAGRAPH_SPACINGS,
   NOTE_PROSE_TEXT_ALIGNS,
   NOTE_PROSE_LETTER_SPACINGS,
   parseNoteProseParagraphSpacing,
+  parseNoteProseCodeCollapseMinLines,
   parseNoteProseTextAlign,
   parseNoteProseLetterSpacing,
   NOTE_PROSE_PALETTE_CHOICES,
@@ -69,6 +74,10 @@ import {
 import { applyUiFontPreference, readUiFontPreference, writeUiFontPreference } from "@/lib/ui-font";
 import { syncPublishedNoteBodyFont } from "@/lib/published-note-body-font";
 import { useShowDescendantNotesPreference, writeShowDescendantNotesPreference } from "@/lib/descendant-notes-preference";
+import {
+  useCodeBlockCollapsePreference,
+  writeCodeBlockCollapsePreference,
+} from "@/lib/code-block-collapse-preference";
 import { LoginItemSettingsItem } from "./LoginItemSettingsItem";
 import { MenuBarSettingsItem } from "./MenuBarSettingsItem";
 import { PicGoSettingsItem } from "./PicGoSettingsItem";
@@ -112,6 +121,7 @@ interface PreferenceCardProps {
   section: PreferenceSectionKey;
   startupNotebook: StartupNotebookSettingsProps;
   demoMode?: boolean;
+  sidebarSettings: SidebarSettingsProps;
   imageCompressionEnabled: boolean;
   onImageCompressionChange: (enabled: boolean) => void;
   noteProse: ResolvedNoteProse;
@@ -122,6 +132,7 @@ export const PreferenceCard = ({
   section,
   startupNotebook,
   demoMode = false,
+  sidebarSettings,
   imageCompressionEnabled,
   onImageCompressionChange,
   noteProse,
@@ -129,6 +140,7 @@ export const PreferenceCard = ({
 }: PreferenceCardProps) => {
   const { t } = useTranslation();
   const showDescendantNotes = useShowDescendantNotesPreference();
+  const codeBlockCollapse = useCodeBlockCollapsePreference();
   const { preference: appearancePreference, resolvedTheme, setPreference: setAppearancePreference } = useAppearanceTheme();
   const { mermaidThemePreference, setMermaidTheme } = useMermaidTheme();
   const [cssDialogOpen, setCssDialogOpen] = useState(false);
@@ -237,6 +249,7 @@ export const PreferenceCard = ({
         <PreferenceSection title={t("settings.groups.interface")}>
           <LoginItemSettingsItem />
           <MenuBarSettingsItem />
+          <SidebarSettingsItem {...sidebarSettings} />
           <StartupNotebookSettingsItem {...startupNotebook} />
           <div className="flex min-h-16 flex-col items-start gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
             <div className="flex min-w-0 items-center gap-3">
@@ -572,6 +585,80 @@ export const PreferenceCard = ({
                     ))}
                   </SelectContent>
                 </Select>
+              </div>
+            </div>
+
+            <div className="flex min-h-16 flex-col items-start gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+              <div className="flex min-w-0 items-start gap-3">
+                <Rows3 className={SETTINGS_ITEM_ICON_CLASSNAME} />
+                <div className="min-w-0">
+                  <div className={SETTINGS_ITEM_TITLE_CLASSNAME}>{t("settings.editorBodyCodeCollapseStyleTitle")}</div>
+                  <div className={SETTINGS_ITEM_DESCRIPTION_CLASSNAME}>{t("settings.editorBodyCodeCollapseStyleDescription")}</div>
+                </div>
+              </div>
+              <div className="w-full shrink-0 sm:w-80">
+                <Select
+                  value={noteProse.codeCollapseStyle}
+                  onValueChange={(value) => onNoteProseChange({ codeCollapseStyle: value as NoteProseCodeCollapseStyle })}
+                >
+                  <SelectTrigger aria-label={t("settings.editorBodyCodeCollapseStyleTitle")} className="h-9 bg-card">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {NOTE_PROSE_CODE_COLLAPSE_STYLES.map((styleId) => (
+                      <SelectItem key={styleId} value={styleId}>
+                        {t(`settings.editorBodyCodeCollapseStyles.${styleId}`)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="flex min-h-16 flex-col items-start gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+              <div className="flex min-w-0 items-start gap-3">
+                <ListOrdered className={SETTINGS_ITEM_ICON_CLASSNAME} />
+                <div className="min-w-0">
+                  <div className={SETTINGS_ITEM_TITLE_CLASSNAME}>{t("settings.editorBodyCodeCollapseMinLinesTitle")}</div>
+                  <div className={SETTINGS_ITEM_DESCRIPTION_CLASSNAME}>{t("settings.editorBodyCodeCollapseMinLinesDescription")}</div>
+                </div>
+              </div>
+              <div className="w-full shrink-0 sm:w-80">
+                <Select
+                  value={String(noteProse.codeCollapseMinLines)}
+                  onValueChange={(value) => {
+                    const minLines = parseNoteProseCodeCollapseMinLines(Number(value));
+                    if (minLines !== null) onNoteProseChange({ codeCollapseMinLines: minLines });
+                  }}
+                >
+                  <SelectTrigger aria-label={t("settings.editorBodyCodeCollapseMinLinesTitle")} className="h-9 bg-card">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {NOTE_PROSE_CODE_COLLAPSE_MIN_LINES.map((minLines) => (
+                      <SelectItem key={minLines} value={String(minLines)}>
+                        {t(`settings.editorBodyCodeCollapseMinLines.${minLines}`)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="flex min-h-16 flex-col items-start gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+              <div className="flex min-w-0 items-start gap-3">
+                <ChevronsDownUp className={SETTINGS_ITEM_ICON_CLASSNAME} />
+                <div className="min-w-0">
+                  <div className={SETTINGS_ITEM_TITLE_CLASSNAME}>{t("settings.editorCodeBlockCollapseTitle")}</div>
+                  <div className={SETTINGS_ITEM_DESCRIPTION_CLASSNAME}>{t("settings.editorCodeBlockCollapseDescription")}</div>
+                </div>
+              </div>
+              <div className="flex w-full shrink-0 justify-start sm:w-44 sm:justify-end">
+                <Switch
+                  checked={codeBlockCollapse}
+                  onCheckedChange={writeCodeBlockCollapsePreference}
+                  aria-label={t("settings.editorCodeBlockCollapseAria")}
+                />
               </div>
             </div>
 

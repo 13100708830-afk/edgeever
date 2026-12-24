@@ -18,6 +18,7 @@ import { AppError } from "./app-error";
 import { createId } from "./entity-utils";
 import { apiError, badRequest, notFound } from "./http-errors";
 import type { ListMemosInput, ListMemosResult } from "./memo-list-service";
+import { notebookPreferenceUser } from "./notebook-service";
 import { getActorLabel, getAuditActor, getWorkspaceId, requireScopes } from "./request-auth";
 import { deleteReleasedResourceObjects } from "./resource-service";
 import {
@@ -44,6 +45,7 @@ type MemoRouteDependencies = {
     input: {
       notebookId: string;
       title?: string;
+      contentJson?: unknown;
       contentMarkdown?: string;
       tags?: string[];
       createdAt?: string;
@@ -174,6 +176,9 @@ export const registerMemoRoutes = (
 
     return context.json(await dependencies.listMemos(context.env.storage.db, {
       workspaceId: getWorkspaceId(context),
+      scope: context.req.query("scope"),
+      hideRowPages: context.req.query("hideRowPages") === undefined ? undefined : context.req.query("hideRowPages") === "1",
+      userId: notebookPreferenceUser(context.get("auth")),
       includeTotal: context.req.query("includeTotal") !== "0",
       notebookId: context.req.query("notebookId"),
       includeNotebookDescendants: context.req.query("includeDescendants") === "1",

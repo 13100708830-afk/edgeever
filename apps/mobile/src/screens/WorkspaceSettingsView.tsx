@@ -9,6 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { BackHandler, Dimensions, KeyboardAvoidingView, Linking, Modal, PixelRatio, Platform, ScrollView, Switch, View } from "react-native";
 import { Activity, ActivityIndicator, Check, ChevronDown, ChevronLeft, ChevronRight, Cloud, Copy, ExternalLink, HardDrive, Image as ImageIcon, Info, LogOut, MessageSquare, MonitorSmartphone, Moon, RefreshCw, ShieldCheck, SlidersHorizontal, Sun, Trash2, UserRound } from "../components/icons";
 import { Alert, Pressable, Text } from "../components/LocalizedText";
+import { MobileLegalNoticeCard } from "../components/MobileLegalNoticeCard";
 import {
   clearMobileAttachmentCache,
   formatMobileAttachmentCacheSize,
@@ -99,26 +100,33 @@ type MobileSyncDiagnostics = Awaited<ReturnType<typeof loadMobileSyncQueueSummar
 const KEYBOARD_CLEARANCE = 16;
 
 export const SettingsView = ({
+  clipboardUrlDetectionEnabled,
   currentUser,
   imageCompressionEnabled,
   localePreference,
+  onClipboardUrlDetectionChange,
   onClose,
   onImageCompressionChange,
   onLocalePreferenceChange,
   onShowDescendantNotesChange,
   onSignOut,
+  onTapBodyToEditChange,
   showDescendantNotes,
   showDescendantNotesSaveFailed,
   startupNotebook,
+  tapBodyToEditEnabled,
 }: {
+  clipboardUrlDetectionEnabled: boolean;
   currentUser: AuthUser | null;
   imageCompressionEnabled: boolean;
   localePreference: MobileLocaleMode;
+  onClipboardUrlDetectionChange: (enabled: boolean) => void;
   onClose: () => void;
   onImageCompressionChange: (enabled: boolean) => void;
   onLocalePreferenceChange: (locale: MobileLocaleMode) => void;
   onShowDescendantNotesChange: (enabled: boolean) => void;
   onSignOut: () => void;
+  onTapBodyToEditChange: (enabled: boolean) => void;
   showDescendantNotes: boolean;
   showDescendantNotesSaveFailed: boolean;
   startupNotebook: {
@@ -128,6 +136,7 @@ export const SettingsView = ({
     saveFailed: boolean;
     saving: boolean;
   };
+  tapBodyToEditEnabled: boolean;
 }) => {
   const { resolvedTheme, toggleTheme } = useMobileTheme();
   const { resolvedLocale, translate } = useMobileLocale();
@@ -256,6 +265,7 @@ export const SettingsView = ({
             instanceUrl={session?.baseUrl}
             sync={syncDiagnosticsQuery.data}
           />
+          <MobileLegalNoticeCard />
         </View>
       );
     }
@@ -329,6 +339,28 @@ export const SettingsView = ({
                 </View>
                 <View style={styles.settingsSwitchStart}>
                   <Switch accessibilityLabel={translate("是否在父笔记本中显示子笔记本中的笔记")} onValueChange={onShowDescendantNotesChange} value={showDescendantNotes} />
+                </View>
+              </View>
+            </View>
+            <View style={styles.settingsContentRow}>
+              <View style={styles.preferenceStack}>
+                <View style={styles.preferenceText}>
+                  <Text style={styles.settingsRowTitle}>点击正文直接进入编辑</Text>
+                  <Text style={styles.settingsRowDescription}>开启后，在阅读页点击正文空白或文字位置即可直接在点击处落光标编辑；关闭时仍需双击正文或点击右下角编辑按钮。</Text>
+                </View>
+                <View style={styles.settingsSwitchStart}>
+                  <Switch accessibilityLabel={translate("是否在阅读页点击正文直接进入编辑")} onValueChange={onTapBodyToEditChange} value={tapBodyToEditEnabled} />
+                </View>
+              </View>
+            </View>
+            <View style={styles.settingsContentRow}>
+              <View style={styles.preferenceStack}>
+                <View style={styles.preferenceText}>
+                  <Text style={styles.settingsRowTitle}>切回应用时识别剪贴板链接</Text>
+                  <Text style={styles.settingsRowDescription}>开启后，切换回 EdgeEver 时会读取剪贴板中的网页链接并提示剪藏；关闭可避免系统弹出读取剪贴板提示。</Text>
+                </View>
+                <View style={styles.settingsSwitchStart}>
+                  <Switch accessibilityLabel={translate("是否在切回应用时识别剪贴板链接")} onValueChange={onClipboardUrlDetectionChange} value={clipboardUrlDetectionEnabled} />
                 </View>
               </View>
             </View>

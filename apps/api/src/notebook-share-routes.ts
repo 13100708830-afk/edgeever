@@ -28,6 +28,7 @@ import type { AppEnv, Bindings } from "./api-context";
 import { hashPassword, verifyPassword, randomToken } from "./auth-crypto";
 import { audit } from "./audit";
 import { isDemoModeEnabled } from "./demo-mode";
+import { getPublicShareReportUrl, isPublicSharingEnabled } from "./instance-policy";
 import { createId, isoNow, parseJsonArray } from "./entity-utils";
 import { apiError, notFound } from "./http-errors";
 import { getAuditActor, getWorkspaceId, requireUser } from "./request-auth";
@@ -176,6 +177,9 @@ export const registerNotebookShareRoutes = (
     if (checkDemoMode(c.env)) {
       return apiError(c, "demo_mode_restricted", "Public sharing is disabled in demo mode.", 403);
     }
+    if (!isPublicSharingEnabled(c.env)) {
+      return apiError(c, "public_sharing_disabled", "Public sharing is disabled on this instance.", 403);
+    }
     const db = c.env.storage.db;
     const existing = await db.prepare(`${selectShareSql} AND ns.notebook_id = ?`)
       .bind(getWorkspaceId(c), c.req.param("id")).first<ShareRow>();
@@ -277,6 +281,9 @@ export const registerNotebookShareRoutes = (
     if (checkDemoMode(c.env)) {
       return apiError(c, "demo_mode_restricted", "Public sharing is disabled in demo mode.", 403);
     }
+    if (!isPublicSharingEnabled(c.env)) {
+      return apiError(c, "public_sharing_disabled", "Public sharing is disabled on this instance.", 403);
+    }
     const workspaceId = getWorkspaceId(c);
     const notebookId = c.req.param("id");
     const notebook = await c.env.storage.db
@@ -326,6 +333,9 @@ export const registerNotebookShareRoutes = (
     if (denied) return denied;
     if (checkDemoMode(c.env)) {
       return apiError(c, "demo_mode_restricted", "Public sharing is disabled in demo mode.", 403);
+    }
+    if (!isPublicSharingEnabled(c.env)) {
+      return apiError(c, "public_sharing_disabled", "Public sharing is disabled on this instance.", 403);
     }
     const workspaceId = getWorkspaceId(c);
     const notebookId = c.req.param("id");
@@ -379,6 +389,9 @@ export const registerPublicNotebookShareRoutes = (
     c.header("Cache-Control", "private, no-store");
     c.header("X-Robots-Tag", "noindex, nofollow, noarchive");
     if (checkDemoMode(c.env)) return notFound(c, "Shared notebook not found");
+    if (!isPublicSharingEnabled(c.env)) {
+      return apiError(c, "public_sharing_disabled", "Public sharing is disabled on this instance.", 403);
+    }
     const identity = await resolveNotebookSiteToken(c.env.storage.db, c.req.param("slug"));
     return identity ? c.json(identity) : notFound(c, "Shared notebook not found");
   });
@@ -386,6 +399,9 @@ export const registerPublicNotebookShareRoutes = (
     c.header("Cache-Control", "private, no-store");
     c.header("X-Robots-Tag", "noindex, nofollow, noarchive");
     if (checkDemoMode(c.env)) return notFound(c, "Shared notebook not found");
+    if (!isPublicSharingEnabled(c.env)) {
+      return apiError(c, "public_sharing_disabled", "Public sharing is disabled on this instance.", 403);
+    }
     const token = c.req.path.split("/")[4] ?? "";
     if (!validToken(token)) return notFound(c, "Shared notebook not found");
     const gate = await c.env.storage.db.prepare(`SELECT ns.workspace_id, ns.password_hash FROM notebook_shares ns
@@ -557,11 +573,21 @@ export const registerPublicNotebookShareRoutes = (
     if (!validToken(token)) return notFound(c, "Shared notebook not found");
     const root = await getNotebookSite(c.env.storage.db, token);
     if (!root) return notFound(c, "Shared notebook not found");
+    const { sortMode } = root.settings;
+    const timeOrder = sortMode === "updated-desc" || sortMode === "updated-asc" || sortMode === "created-desc" || sortMode === "created-asc"
+      ? { field: sortMode.startsWith("created") ? "created_at" : "updated_at", direction: sortMode.endsWith("asc") ? "ASC" : "DESC" }
+      : null;
+    const notebookOrder = timeOrder?.field === "created_at"
+      ? `n.created_at ${timeOrder.direction}, n.id ${timeOrder.direction}`
+      : "n.sort_order, n.name, n.id";
+    const memoOrder = timeOrder
+      ? `m.is_pinned DESC, m.${timeOrder.field} ${timeOrder.direction}, m.id ${timeOrder.direction}`
+      : "m.is_pinned DESC, m.updated_at DESC, m.id";
     const notebooks = await c.env.storage.db
       .prepare(
         `${publicTreeSql}
       SELECT n.id, n.parent_id AS parentId, n.name FROM notebooks n JOIN tree t ON n.id = t.id AND n.workspace_id = t.workspace_id
-      ORDER BY n.sort_order, n.name, n.id`,
+      ORDER BY ${notebookOrder}`,
       )
       .bind(token)
       .all<PublicNotebookShare["notebooks"][number]>();
@@ -571,16 +597,16 @@ export const registerPublicNotebookShareRoutes = (
       .prepare(
         `${publicTreeSql}
       SELECT m.id, m.notebook_id AS notebookId, m.title FROM visible_memos m
-      WHERE m.is_deleted = 0 ORDER BY m.is_pinned DESC, m.updated_at DESC, m.id`,
+      WHERE m.is_deleted = 0 ORDER BY ${memoOrder}`,
       )
       .bind(token)
       .all<PublicNotebookShare["memos"][number]>();
-    const { sortMode } = root.settings;
-    if (sortMode !== "existing") {
+    if (sortMode === "title" || sortMode === "title-desc") {
       const direction = sortMode === "title-desc" ? -1 : 1;
       notebooks.results.sort((left, right) => direction * compareNotebookSiteTitles(left, right));
       memos.results.sort((left, right) => direction * compareNotebookSiteTitles(left, right));
     }
+    const reportAbuseUrl = getPublicShareReportUrl(c.env);
     const share: PublicNotebookShare = {
       notebookId: root.notebook_id,
       siteSlug: root.site_slug,
@@ -591,6 +617,7 @@ export const registerPublicNotebookShareRoutes = (
         parentId: n.id === root.notebook_id ? null : n.parentId,
       })),
       memos: memos.results,
+      ...(reportAbuseUrl ? { reportAbuseUrl } : {}),
     };
     return c.json({ share });
   });
@@ -602,7 +629,8 @@ export const registerPublicNotebookShareRoutes = (
         `${publicTreeSql}
       SELECT m.workspace_id, m.title, mc.content_json, mc.content_markdown, mc.content_text, mc.shared_table_revision,
         m.tags_json, m.updated_at, u.note_body_font,
-        u.note_prose_font_size, u.note_prose_line_height, u.note_prose_palette, u.note_prose_custom_css, u.note_prose_custom_colors
+        u.note_prose_font_size, u.note_prose_line_height, u.note_prose_palette, u.note_prose_custom_css, u.note_prose_custom_colors,
+        u.note_prose_code_collapse_style, u.note_prose_code_collapse_min_lines
       FROM visible_memos m
       JOIN memo_contents_for_read mc ON mc.memo_id = m.id
       JOIN notebook_shares ns ON ns.token = ?
